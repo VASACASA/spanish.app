@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#e8633a">
+<title>🇪🇸 Испанский</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, system-ui, sans-serif;
+    background: linear-gradient(135deg, #f6d365 0%, #fda085 100%);
+    min-height: 100vh; padding: 20px; color: #333;
+    -webkit-user-select: none; user-select: none;
+  }
+  .container { max-width: 500px; margin: 0 auto; }
+  h1 { text-align: center; color: #fff; margin-bottom: 20px; font-size: 1.8em; text-shadow: 0 2px 4px rgba(0,0,0,.2); }
+  .card { background: #fff; border-radius: 20px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,.15); margin-bottom: 15px; }
+  .stats { display: flex; justify-content: space-around; text-align: center; }
+  .stat-num { font-size: 2em; font-weight: bold; color: #e8633a; }
+  .stat-label { font-size: .85em; color: #888; margin-top: 4px; }
+  button {
+    width: 100%; padding: 15px; border: none; border-radius: 12px;
+    font-size: 1em; font-weight: 600; cursor: pointer; margin-top: 10px;
+    transition: transform .1s;
+  }
+  button:active { transform: scale(.97); }
+  .btn-primary { background: #e8633a; color: #fff; }
+  .btn-secondary { background: #f0f0f0; color: #333; }
+  .question { font-size: 2em; text-align: center; margin: 20px 0; color: #333; font-weight: bold; }
+  .answer { font-size: 1.5em; text-align: center; color: #2ecc71; margin: 15px 0; }
+  input[type=text] {
+    width: 100%; padding: 15px; border: 2px solid #ddd; border-radius: 12px;
+    font-size: 1.1em; margin-top: 10px;
+  }
+  input:focus { outline: none; border-color: #e8633a; }
+  .hidden { display: none; }
+  .progress { text-align: center; color: #888; margin-bottom: 10px; font-size: .9em; }
+  .feedback-correct { color: #2ecc71; text-align: center; font-size: 1.2em; font-weight: 600; margin: 15px 0; }
+  .feedback-wrong { color: #e74c3c; text-align: center; font-size: 1.2em; font-weight: 600; margin: 15px 0; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🇪🇸 Учим испанский</h1>
+
+  <div id="home" class="card">
+    <div class="stats">
+      <div><div class="stat-num" id="stat-total">0</div><div class="stat-label">всего</div></div>
+      <div><div class="stat-num" id="stat-new">0</div><div class="stat-label">сегодня</div></div>
+      <div><div class="stat-num" id="stat-due">0</div><div class="stat-label">к повтору</div></div>
+    </div>
+    <button class="btn-primary" onclick="startLearn()">📚 Учить новые (10)</button>
+    <button class="btn-primary" onclick="startReview()">🔁 Повторить</button>
+  </div>
+
+  <div id="study" class="card hidden">
+    <div class="progress" id="progress"></div>
+    <div class="question" id="question"></div>
+    <input type="text" id="answerInput" placeholder="Перевод..." autocomplete="off" autocapitalize="off" autocorrect="off">
+    <button class="btn-primary" onclick="checkAnswer()">Проверить</button>
+    <button class="btn-secondary" onclick="showAnswer()">Показать ответ</button>
+    <div id="feedback"></div>
+    <button class="btn-secondary hidden" id="nextBtn" onclick="nextCard()">Далее →</button>
+  </div>
+</div>
+
+<script>
+let cards = [], current = 0, correctCount = 0;
+
+async function loadStats() {
+  const r = await fetch('/api/stats'); const d = await r.json();
+  document.getElementById('stat-total').textContent = d.total;
+  document.getElementById('stat-new').textContent = d.new_today;
+  document.getElementById('stat-due').textContent = d.due;
+}
+
+async function startLearn() {
+  const r = await fetch('/api/learn', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({count: 10})
+  });
+  cards = await r.json();
+  if (!cards.length) { alert('Все слова из базы выучены!'); return; }
+  cards = cards.map(c => ({word: c.es, translation: c.ru}));
+  current = 0; correctCount = 0;
+  document.getElementById('home').classList.add('hidden');
+  document.getElementById('study').classList.remove('hidden');
+  showCard();
+}
+
+async function startReview() {
+  const r = await fetch('/api/review', {method:'POST'});
+  cards = await r.json();
+  if (!cards.length) { alert('На сегодня повторений нет! ✨'); return; }
+  cards = cards.map(c => ({word: c.es, translation: c.ru}));
+  current = 0; correctCount = 0;
+  document.getElementById('home').classList.add('hidden');
+  document.getElementById('study').classList.remove('hidden');
+  showCard();
+}
+
+function showCard() {
+  if (current >= cards.length) { finish(); return; }
+  document.getElementById('progress').textContent = `${current+1} / ${cards.length}`;
+  document.getElementById('question').textContent = cards[current].word;
+  document.getElementById('answerInput').value = '';
+  document.getElementById('answerInput').classList.remove('hidden');
+  document.getElementById('answerInput').focus();
+  document.getElementById('feedback').innerHTML = '';
+  document.getElementById('nextBtn').classList.add('hidden');
+}
+
+async function checkAnswer() {
+  const input = document.getElementById('answerInput').value.trim().toLowerCase();
+  const correct = input === cards[current].translation.toLowerCase();
+  await fetch('/api/answer', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({word: cards[current].word, correct})
+  });
+  const fb = document.getElementById('feedback');
+  if (correct) {
+    correctCount++;
+    fb.innerHTML = `<div class="feedback-correct">✅ Верно!</div>`;
+  } else {
+    fb.innerHTML = `<div class="feedback-wrong">❌ Правильно: ${cards[current].translation}</div>`;
+  }
+  document.getElementById('answerInput').classList.add('hidden');
+  document.getElementById('nextBtn').classList.remove('hidden');
+}
+
+function showAnswer() {
+  document.getElementById('feedback').innerHTML =
+    `<div class="answer">${cards[current].translation}</div>`;
+  document.getElementById('answerInput').classList.add('hidden');
+  document.getElementById('nextBtn').classList.remove('hidden');
+}
+
+function nextCard() { current++; showCard(); }
+
+function finish() {
+  document.getElementById('study').innerHTML =
+    `<h2 style="text-align:center;color:#2ecc71;margin-bottom:20px;">🎉 Готово!</h2>
+     <p style="text-align:center;font-size:1.2em;">Правильно: ${correctCount} / ${cards.length}</p>
+     <button class="btn-primary" onclick="location.reload()">На главную</button>`;
+  loadStats();
+}
+
+loadStats();
+</script>
+</body>
+</html>
